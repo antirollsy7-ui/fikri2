@@ -1,0 +1,1026 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Minik Fikrinin Dünyası</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+        
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        /* Tüm mobil tarayıcılarda tam ekranı garanti altına almak için */
+        body, html {
+            width: 100%;
+            height: 100vh;
+            height: -webkit-fill-available;
+            overflow: hidden;
+            background-color: #000;
+            font-family: 'Press Start 2P', monospace;
+            color: #fff;
+            position: relative;
+        }
+
+        /* 1. DİK EKRAN UYARISI */
+        #portrait-warning {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%;
+            height: 100%;
+            background: #0d0e15;
+            z-index: 100;
+            text-align: center;
+            padding: 20px;
+        }
+
+        .phone-icon {
+            width: 60px;
+            height: 100px;
+            border: 4px solid #ff3e3e;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            position: relative;
+            animation: rotatePhone 2s ease-in-out infinite;
+        }
+
+        .phone-icon::after {
+            content: '';
+            position: absolute;
+            bottom: 8px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 10px;
+            height: 10px;
+            border: 2px solid #ff3e3e;
+            border-radius: 50%;
+        }
+
+        @keyframes rotatePhone {
+            0% { transform: rotate(0deg); }
+            50% { transform: rotate(-90deg); }
+            100% { transform: rotate(-90deg); }
+        }
+
+        #portrait-warning h2 {
+            font-size: 12px;
+            line-height: 1.8;
+            color: #ffcc00;
+            margin-bottom: 12px;
+            text-shadow: 2px 2px #000;
+        }
+
+        #portrait-warning p {
+            font-size: 9px;
+            color: #888;
+        }
+
+        /* 2. OYUN ANA KAPLAYICISI (TÜM EKRANI KAPLAR) */
+        #game-container {
+            display: none;
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            background-color: #3498db;
+        }
+
+        /* DOKUNMATİK MOBİL KONTROLLER */
+        #controls {
+            position: absolute;
+            bottom: 5%;
+            width: 100%;
+            display: none; /* Hikaye bitene kadar gizli */
+            justify-content: space-between;
+            padding: 0 5%;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 20px;
+            pointer-events: auto;
+        }
+
+        .control-btn {
+            width: 70px;
+            height: 70px;
+            background-color: rgba(255, 255, 255, 0.2);
+            border: 4px solid #fff;
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Press Start 2P', monospace;
+            font-size: 20px;
+            color: white;
+            text-shadow: 2px 2px #000;
+            touch-action: manipulation;
+            box-shadow: 0 6px rgba(0,0,0,0.4);
+        }
+
+        .control-btn:active {
+            background-color: rgba(255, 255, 255, 0.5);
+            transform: scale(0.9);
+            box-shadow: 0 2px rgba(0,0,0,0.4);
+        }
+
+        /* Ekran Yönü Kontrolü */
+        @media (orientation: landscape) {
+            #portrait-warning { display: none; }
+            #game-container { display: block; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 1. Dikey Ekran Uyarısı -->
+    <div id="portrait-warning">
+        <div class="phone-icon"></div>
+        <h2>MİNİK FİKRİNİN DÜNYASINA HOŞ GELDİN!</h2>
+        <p>Devam etmek için ekran kilidini açıp telefonunuzu yan çevirin.</p>
+    </div>
+
+    <!-- 2. Oyun Ekranı -->
+    <div id="game-container">
+        <canvas id="gameCanvas"></canvas>
+        
+        <!-- Dokunmatik Kontroller -->
+        <div id="controls">
+            <div class="btn-group">
+                <div class="control-btn" id="btn-left">◀</div>
+                <div class="control-btn" id="btn-right">▶</div>
+            </div>
+            <div class="btn-group">
+                <div class="control-btn" id="btn-attack" style="background-color: rgba(231, 76, 60, 0.75);">A</div>
+                <div class="control-btn" id="btn-jump" style="background-color: rgba(52, 152, 219, 0.75);">B</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 8-BIT SES GENERATORÜ ---
+        class RetroAudio {
+            constructor() { this.ctx = null; }
+            init() { if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)(); }
+            play(type) {
+                if (!this.ctx) return;
+                let osc = this.ctx.createOscillator();
+                let gain = this.ctx.createGain();
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                
+                if (type === 'jump') {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(150, this.ctx.currentTime);
+                    osc.frequency.exponentialRampToValueAtTime(550, this.ctx.currentTime + 0.12);
+                    gain.gain.setValueAtTime(0.15, this.ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 0.12);
+                    osc.start(); osc.stop(this.ctx.currentTime + 0.12);
+                } else if (type === 'punch') {
+                    osc.type = 'square';
+                    osc.frequency.setValueAtTime(280, this.ctx.currentTime);
+                    osc.frequency.setValueAtTime(80, this.ctx.currentTime + 0.05);
+                    gain.gain.setValueAtTime(0.2, this.ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 0.08);
+                    osc.start(); osc.stop(this.ctx.currentTime + 0.08);
+                } else if (type === 'hit') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(100, this.ctx.currentTime);
+                    osc.frequency.linearRampToValueAtTime(30, this.ctx.currentTime + 0.15);
+                    gain.gain.setValueAtTime(0.25, this.ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 0.15);
+                    osc.start(); osc.stop(this.ctx.currentTime + 0.15);
+                } else if (type === 'coin') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(880, this.ctx.currentTime);
+                    osc.frequency.setValueAtTime(1200, this.ctx.currentTime + 0.08);
+                    gain.gain.setValueAtTime(0.12, this.ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 0.25);
+                    osc.start(); osc.stop(this.ctx.currentTime + 0.25);
+                }
+            }
+        }
+        const sound = new RetroAudio();
+
+        // --- OYUN PARAMETRELERİ ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        let gameState = 'menu'; // menu, cutscene, playing
+        let keys = { left: false, right: false };
+        let touchKeys = { left: false, right: false };
+        let camera = { x: 0, y: 0 };
+        let screenShake = 0;
+
+        let particles = [];
+        let enemies = [];
+        let breakables = [];
+        let coins = [];
+
+        const GRAVITY = 0.6;
+        let groundY = 400; // Ekran boyutuna göre dinamik hesaplanacak
+
+        const platforms = [];
+
+        // Dinamik Ekran Ayarlama (Yarım Kalma Sorununu Çözer)
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            groundY = canvas.height - 100;
+            
+            // Platformları ekran yüksekliğine göre güncelle
+            platforms.length = 0;
+            platforms.push(
+                { x: -1000, y: groundY, width: 4000, height: 200 },
+                { x: 300, y: groundY - 100, width: 140, height: 20 },
+                { x: 550, y: groundY - 200, width: 150, height: 20 },
+                { x: 850, y: groundY - 120, width: 180, height: 20 }
+            );
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // --- GELİŞMİŞ ANA MENÜ BUTONU SİSTEMİ ---
+        let menuPlayBtn = { x: 0, y: 0, w: 240, h: 55 };
+
+        // --- GELİŞMİŞ HİKAYE ARA SAHNESİ (CUTSCENE) LOGIC ---
+        let cutsceneTimer = 0;
+        let cutsceneStage = 0;
+        let cutsceneActors = {
+            danX: -50,
+            josieX: 200,
+            soldierX: 550,
+            soldierY: 0,
+            textBubble: ""
+        };
+
+        // --- GELİŞMİŞ OYUNCU (DAN) SILLI ---
+        class Player {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.width = 44;
+                this.height = 66;
+                this.vx = 0;
+                this.vy = 0;
+                this.speed = 4.8;
+                this.jumpForce = -13.5;
+                this.grounded = false;
+                this.doubleJumpAvailable = true;
+                
+                this.facing = 1; 
+                this.health = 100;
+                this.maxHealth = 100;
+                this.coins = 0;
+
+                this.state = 'idle'; // idle, running, jumping, falling, punch1, punch2, kick, hurt
+                this.animFrame = 0;
+                this.animTimer = 0;
+                this.stateTimer = 0;
+                this.isInvincible = 0;
+            }
+
+            update() {
+                let moveDir = 0;
+                if (keys.left || touchKeys.left) moveDir = -1;
+                else if (keys.right || touchKeys.right) moveDir = 1;
+
+                if (this.isInvincible > 0) this.isInvincible--;
+
+                // Kontrol kısıtlamaları
+                if (!['punch1', 'punch2', 'kick', 'hurt'].includes(this.state)) {
+                    this.vx = moveDir * this.speed;
+                    if (moveDir !== 0) {
+                        this.facing = moveDir;
+                        this.state = 'running';
+                    } else {
+                        this.state = 'idle';
+                    }
+                } else {
+                    this.vx *= 0.82; // Yumruk esnasında sürtünme frenlemesi
+                }
+
+                this.vy += GRAVITY;
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Platform çarpışma mekaniği
+                this.grounded = false;
+                for (let plat of platforms) {
+                    if (this.x + this.width/2 > plat.x && this.x - this.width/2 < plat.x + plat.width) {
+                        if (this.y + this.height >= plat.y && this.y + this.height - this.vy <= plat.y + 12 && this.vy >= 0) {
+                            this.y = plat.y - this.height;
+                            this.vy = 0;
+                            this.grounded = true;
+                            this.doubleJumpAvailable = true;
+                        }
+                    }
+                }
+
+                if (!this.grounded && !['punch1', 'punch2', 'kick', 'hurt'].includes(this.state)) {
+                    this.state = this.vy < 0 ? 'jumping' : 'falling';
+                }
+
+                if (this.stateTimer > 0) {
+                    this.stateTimer--;
+                    if (this.stateTimer === 0) this.state = 'idle';
+                }
+
+                // Kusursuz Animasyon Zamanlayıcısı
+                this.animTimer++;
+                let frameSpeed = this.state === 'running' ? 5 : 8;
+                if (this.animTimer > frameSpeed) {
+                    this.animFrame = (this.animFrame + 1) % 4;
+                    this.animTimer = 0;
+                }
+            }
+
+            jump() {
+                if (this.state === 'hurt' || gameState !== 'playing') return;
+                if (this.grounded) {
+                    this.vy = this.jumpForce;
+                    this.grounded = false;
+                    sound.play('jump');
+                    spawnSmoke(this.x, this.y + this.height, '#fff');
+                } else if (this.doubleJumpAvailable) {
+                    this.vy = this.jumpForce * 0.85;
+                    this.doubleJumpAvailable = false;
+                    sound.play('jump');
+                    spawnSmoke(this.x, this.y + this.height/2, '#52b3ff');
+                }
+            }
+
+            attack() {
+                if (this.state === 'hurt' || gameState !== 'playing') return;
+                sound.play('punch');
+                
+                if (this.state !== 'punch1' && this.state !== 'punch2' && this.state !== 'kick') {
+                    this.state = 'punch1';
+                    this.stateTimer = 11;
+                    this.executeHitbox(35, 15);
+                } else if (this.state === 'punch1' && this.stateTimer < 6) {
+                    this.state = 'punch2';
+                    this.stateTimer = 11;
+                    this.executeHitbox(40, 20);
+                } else if (this.state === 'punch2' && this.stateTimer < 6) {
+                    this.state = 'kick';
+                    this.stateTimer = 16;
+                    this.executeHitbox(50, 35);
+                }
+            }
+
+            executeHitbox(range, damage) {
+                let hitX = this.facing === 1 ? this.x + this.width/2 : this.x - this.width/2 - range;
+                let hitY = this.y + 10;
+
+                enemies.forEach(enemy => {
+                    if (enemy.health > 0 && 
+                        hitX + range > enemy.x - enemy.width/2 && 
+                        hitX < enemy.x + enemy.width/2 &&
+                        hitY + 35 > enemy.y && 
+                        hitY < enemy.y + enemy.height) {
+                        enemy.takeDamage(damage, this.facing);
+                        screenShake = 10;
+                    }
+                });
+
+                breakables.forEach(b => {
+                    if (!b.broken && 
+                        hitX + range > b.x && 
+                        hitX < b.x + b.width &&
+                        hitY + 35 > b.y && 
+                        hitY < b.y + b.height) {
+                        b.break();
+                        screenShake = 6;
+                    }
+                });
+            }
+
+            takeDamage(damage, dir) {
+                if (this.isInvincible > 0) return;
+                this.health -= damage;
+                this.state = 'hurt';
+                this.stateTimer = 18;
+                this.vy = -3.5;
+                this.vx = dir * 4.5;
+                this.isInvincible = 50;
+                sound.play('hit');
+                spawnDamageText(this.x, this.y - 12, `-${damage}`, '#ff3e3e');
+
+                if (this.health <= 0) {
+                    this.health = 0;
+                    setTimeout(() => {
+                        this.health = 100;
+                        this.x = 100;
+                        this.y = groundY - 100;
+                    }, 1500);
+                }
+            }
+
+            draw(customCtx = ctx) {
+                if (this.isInvincible % 6 > 3) return;
+
+                customCtx.save();
+                customCtx.translate(this.x, this.y);
+                if (this.facing === -1) customCtx.scale(-1, 1);
+
+                // --- MÜKEMMEL RETRO DAN PIXEL TASARIMI VE ANİMASYONLARI ---
+                // Saç bandı ve kafa
+                customCtx.fillStyle = '#ffdbc5'; // Ten
+                customCtx.fillRect(-15, -62, 30, 28);
+                customCtx.fillStyle = '#ff2e2e'; // Meşhur Kırmızı Saç Bandı
+                customCtx.fillRect(-17, -56, 34, 8);
+                customCtx.fillRect(-22, -52, 6, 4); // Bant sarmalı
+
+                // Gözler (Bakış yönüne göre hafif kayar)
+                customCtx.fillStyle = '#000';
+                customCtx.fillRect(6, -46, 4, 5);
+
+                // Gövde (Mavi Ninja Elbisesi)
+                customCtx.fillStyle = '#1e3799';
+                customCtx.fillRect(-14, -34, 28, 28);
+                customCtx.fillStyle = '#f1c40f'; // Altın Kemer
+                customCtx.fillRect(-15, -9, 30, 6);
+
+                // Ayaklar & Koşma/Zıplama Animasyonları
+                customCtx.fillStyle = '#2c3e50'; 
+                if (this.state === 'running') {
+                    let runCycle = this.animFrame % 4;
+                    if (runCycle === 0) {
+                        customCtx.fillRect(-14, -3, 10, 18);
+                        customCtx.fillRect(4, -3, 10, 14);
+                    } else if (runCycle === 1) {
+                        customCtx.fillRect(-10, -3, 8, 16);
+                        customCtx.fillRect(2, -3, 12, 18);
+                    } else if (runCycle === 2) {
+                        customCtx.fillRect(-6, -3, 12, 14);
+                        customCtx.fillRect(6, -3, 8, 18);
+                    } else {
+                        customCtx.fillRect(-14, -3, 12, 18);
+                        customCtx.fillRect(2, -3, 10, 16);
+                    }
+                } else if (this.state === 'jumping') {
+                    // Havada ayaklar hafif bükük durur
+                    customCtx.fillRect(-12, -3, 8, 12);
+                    customCtx.fillRect(4, -3, 8, 12);
+                } else {
+                    // Ayakta duruş (Idle)
+                    customCtx.fillRect(-12, -3, 9, 21);
+                    customCtx.fillRect(3, -3, 9, 21);
+                }
+
+                // Kollar ve Gelişmiş Kombo Vuruş Çizimleri
+                customCtx.fillStyle = '#1e3799';
+                if (this.state === 'punch1') {
+                    customCtx.fillRect(2, -26, 26, 10); // Hızlı Yumruk
+                    customCtx.fillStyle = '#ffdbc5';
+                    customCtx.fillRect(24, -26, 8, 10);
+                } else if (this.state === 'punch2') {
+                    customCtx.fillRect(-6, -30, 32, 10); // Üst Aparkat
+                    customCtx.fillStyle = '#ffdbc5';
+                    customCtx.fillRect(22, -30, 8, 10);
+                } else if (this.state === 'kick') {
+                    customCtx.fillStyle = '#2c3e50';
+                    customCtx.fillRect(4, -15, 32, 14); // Sert Tekme
+                } else if (this.state === 'running') {
+                    // Koşarken kollar sallanır
+                    let swing = Math.sin(Date.now() / 80) * 8;
+                    customCtx.fillRect(-18, -26, 6, 16 + swing);
+                    customCtx.fillRect(12, -26, 6, 16 - swing);
+                } else {
+                    // Normal Duruş Kolları
+                    customCtx.fillRect(-18, -26, 6, 18);
+                    customCtx.fillRect(12, -26, 6, 18);
+                }
+
+                customCtx.restore();
+            }
+        }
+
+        const player = new Player(100, groundY - 100);
+
+        // --- DÜŞMAN ASKERLER ---
+        class Soldier {
+            constructor(x, y) {
+                this.x = x; this.y = y;
+                this.width = 40; this.height = 60;
+                this.vx = -1.2; this.vy = 0;
+                this.health = 50; this.maxHealth = 50;
+                this.facing = -1;
+                this.state = 'patrol';
+                this.stateTimer = 0;
+                this.patrolRange = 120;
+                this.startX = x;
+            }
+
+            update() {
+                if (this.state === 'dead') return;
+                this.vy += GRAVITY;
+                this.y += this.vy;
+
+                platforms.forEach(plat => {
+                    if (this.x + this.width/2 > plat.x && this.x - this.width/2 < plat.x + plat.width) {
+                        if (this.y + this.height >= plat.y && this.y + this.height - this.vy <= plat.y + 12 && this.vy >= 0) {
+                            this.y = plat.y - this.height;
+                            this.vy = 0;
+                        }
+                    }
+                });
+
+                let dist = Math.abs(player.x - this.x);
+                if (this.state === 'hurt') {
+                    this.vx *= 0.8;
+                    this.stateTimer--;
+                    if (this.stateTimer <= 0) this.state = 'patrol';
+                } else if (dist < 180 && Math.abs(player.y - this.y) < 60) {
+                    this.state = 'chase';
+                    this.facing = player.x > this.x ? 1 : -1;
+                    this.vx = this.facing * 2.2;
+
+                    if (dist < 40 && Math.random() < 0.06) {
+                        this.state = 'attack';
+                        this.vx = 0;
+                        player.takeDamage(8, this.facing);
+                        sound.play('hit');
+                    }
+                } else {
+                    this.state = 'patrol';
+                    if (this.x > this.startX + this.patrolRange) { this.facing = -1; this.vx = -1.2; }
+                    else if (this.x < this.startX - this.patrolRange) { this.facing = 1; this.vx = 1.2; }
+                }
+                this.x += this.vx;
+            }
+
+            takeDamage(damage, dir) {
+                this.health -= damage;
+                this.state = 'hurt';
+                this.stateTimer = 14;
+                this.vx = dir * 4;
+                sound.play('hit');
+                spawnDamageText(this.x, this.y - 12, `-${damage}`, '#f39c12');
+                spawnSmoke(this.x, this.y + 20, '#ff6b6b');
+
+                if (this.health <= 0) {
+                    this.state = 'dead';
+                    sound.play('hit');
+                    for (let i = 0; i < 4; i++) coins.push(new Coin(this.x, this.y + 20));
+                }
+            }
+
+            draw() {
+                if (this.state === 'dead') return;
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                if (this.facing === -1) ctx.scale(-1, 1);
+
+                // Düşman Asker Piksel Çizimi
+                ctx.fillStyle = '#20bf6b'; // Yeşil Ordu Üniforması
+                ctx.fillRect(-14, -26, 28, 26);
+                ctx.fillStyle = '#2d3436'; // Botlar
+                ctx.fillRect(-10, 0, 8, 18);
+                ctx.fillRect(2, 0, 8, 18);
+
+                ctx.fillStyle = '#ffe0bd'; // Yüz
+                ctx.fillRect(-10, -44, 20, 18);
+                ctx.fillStyle = '#eb3b5a'; // Kırmızı Kask
+                ctx.fillRect(-12, -48, 24, 8);
+
+                // Silah / Cop
+                ctx.fillStyle = '#778ca3';
+                ctx.fillRect(6, -18, 12, 5);
+
+                // Sağlık Çubuğu
+                ctx.fillStyle = '#000';
+                ctx.fillRect(-16, -55, 32, 4);
+                ctx.fillStyle = '#2ecc71';
+                ctx.fillRect(-16, -55, (this.health / this.maxHealth) * 32, 4);
+
+                ctx.restore();
+            }
+        }
+
+        // --- KIRILABİLİR KUTULAR ---
+        class Breakable {
+            constructor(x, y) {
+                this.x = x; this.y = y;
+                this.width = 38; this.height = 42;
+                this.broken = false;
+            }
+            break() {
+                this.broken = true;
+                sound.play('hit');
+                for (let i = 0; i < 6; i++) spawnSmoke(this.x + 15, this.y + 15, '#d35400');
+                for (let i = 0; i < 3; i++) coins.push(new Coin(this.x + 15, this.y + 10));
+            }
+            draw() {
+                if (this.broken) return;
+                ctx.fillStyle = '#d35400';
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+                ctx.strokeStyle = '#a04000';
+                ctx.lineWidth = 3;
+                ctx.strokeRect(this.x, this.y, this.width, this.height);
+            }
+        }
+
+        // --- PARALAL ALINLAR (COINS) ---
+        class Coin {
+            constructor(x, y) {
+                this.x = x; this.y = y;
+                this.vx = (Math.random() - 0.5) * 5;
+                this.vy = -Math.random() * 5 - 2;
+                this.radius = 7;
+                this.collected = false;
+            }
+            update() {
+                if (this.collected) return;
+                this.vy += GRAVITY; this.x += this.vx; this.y += this.vy;
+
+                if (this.y + this.radius >= groundY) {
+                    this.y = groundY - this.radius;
+                    this.vy = -this.vy * 0.45;
+                    this.vx *= 0.7;
+                }
+
+                let dx = player.x - this.x;
+                let dy = (player.y + player.height/2) - this.y;
+                let dist = Math.sqrt(dx*dx + dy*dy);
+                if (dist < 32) {
+                    this.collected = true;
+                    player.coins += 1;
+                    sound.play('coin');
+                    spawnDamageText(this.x, this.y, "+1", '#f1c40f');
+                }
+            }
+            draw() {
+                if (this.collected) return;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2);
+                ctx.fillStyle = '#f1c40f'; ctx.fill();
+                ctx.strokeStyle = '#f39c12'; ctx.stroke();
+            }
+        }
+
+        // --- PARTİKÜLLER VE METİNLER ---
+        class Particle {
+            constructor(x, y, vx, vy, color, size, life) {
+                this.x = x; this.y = y; this.vx = vx; this.vy = vy;
+                this.color = color; this.size = size; this.life = life; this.maxLife = life;
+            }
+            update() { this.x += this.vx; this.y += this.vy; this.life--; }
+            draw() {
+                ctx.fillStyle = this.color; ctx.globalAlpha = this.life / this.maxLife;
+                ctx.fillRect(this.x - this.size/2, this.y - this.size/2, this.size, this.size);
+                ctx.globalAlpha = 1;
+            }
+        }
+
+        class FloatingText {
+            constructor(x, y, text, color) {
+                this.x = x; this.y = y; this.text = text; this.color = color;
+                this.vy = -1.8; this.life = 35;
+            }
+            update() { this.y += this.vy; this.life--; }
+            draw() {
+                ctx.font = '8px "Press Start 2P"';
+                ctx.fillStyle = this.color;
+                ctx.fillText(this.text, this.x, this.y);
+            }
+        }
+
+        function spawnSmoke(x, y, color = '#fff') {
+            for (let i = 0; i < 4; i++) {
+                let vx = (Math.random() - 0.5) * 2.5;
+                let vy = (Math.random() - 0.5) * 2.5;
+                particles.push(new Particle(x, y, vx, vy, color, Math.random() * 6 + 3, 18));
+            }
+        }
+
+        function spawnDamageText(x, y, text, color) {
+            particles.push(new FloatingText(x, y, text, color));
+        }
+
+        // --- SEVİYE KURULUMU ---
+        function initLevel() {
+            enemies = [
+                new Soldier(600, groundY - 60),
+                new Soldier(950, groundY - 60),
+                new Soldier(1300, groundY - 60)
+            ];
+            breakables = [
+                new Breakable(450, groundY - 42),
+                new Breakable(490, groundY - 42),
+                new Breakable(800, groundY - 42)
+            ];
+            particles = [];
+            coins = [];
+        }
+
+        // --- ANA MENÜ & PLAY SİSTEMİ ÇİZİMİ ---
+        let bgScroll = 0;
+        function drawMenu() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Retro Mavi Gökyüzü
+            ctx.fillStyle = '#3498db';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Hareketli Bulutlar
+            bgScroll -= 0.6;
+            if (bgScroll <= -canvas.width) bgScroll = 0;
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+            ctx.fillRect(bgScroll, 40, 250, 60);
+            ctx.fillRect(bgScroll + canvas.width, 40, 250, 60);
+            ctx.fillRect(bgScroll + 400, 120, 300, 70);
+            ctx.fillRect(bgScroll + 400 + canvas.width, 120, 300, 70);
+
+            // Yeşillikler / Çimenlik Tepe
+            ctx.fillStyle = '#2ecc71';
+            ctx.fillRect(0, canvas.height - 120, canvas.width, 120);
+
+            // Oyun Başlığı
+            ctx.shadowColor = '#000';
+            ctx.shadowBlur = 6;
+            ctx.fillStyle = '#f1c40f';
+            ctx.font = 'bold 22px "Press Start 2P"';
+            ctx.textAlign = 'center';
+            ctx.fillText("MİNİK FİKRİNİN DÜNYASI", canvas.width / 2, canvas.height / 3);
+            ctx.shadowBlur = 0;
+
+            // "START STORY" Oyun Butonu
+            menuPlayBtn.x = canvas.width / 2 - menuPlayBtn.w / 2;
+            menuPlayBtn.y = canvas.height / 2 + 10;
+            
+            ctx.fillStyle = '#e74c3c'; // Kırmızı Retro Tuş
+            ctx.fillRect(menuPlayBtn.x, menuPlayBtn.y, menuPlayBtn.w, menuPlayBtn.h);
+            ctx.strokeStyle = '#c0392b';
+            ctx.lineWidth = 5;
+            ctx.strokeRect(menuPlayBtn.x, menuPlayBtn.y, menuPlayBtn.w, menuPlayBtn.h);
+
+            ctx.fillStyle = '#fff';
+            ctx.font = '12px "Press Start 2P"';
+            ctx.fillText("START STORY", canvas.width / 2, menuPlayBtn.y + 32);
+        }
+
+        // --- HİKAYE ARA SAHNESİ DÖNGÜSÜ (CUTSCENE) ---
+        function runCutscene() {
+            cutsceneTimer++;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Arka Plan
+            ctx.fillStyle = '#2c3e50';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#27ae60';
+            ctx.fillRect(0, groundY, canvas.width, 100);
+
+            // Sinematik Siyah Barlar (Üst ve Alt)
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, canvas.width, 60);
+            ctx.fillRect(0, canvas.height - 60, canvas.width, 60);
+
+            // Karakterler Sahneye Giriş Yapıyor
+            if (cutsceneStage === 0) {
+                cutsceneActors.danX += 2;
+                cutsceneActors.josieX += 1.5;
+                cutsceneActors.soldierX -= 1.5;
+
+                if (cutsceneActors.danX >= 150) {
+                    cutsceneStage = 1;
+                    cutsceneTimer = 0;
+                }
+            }
+
+            // Diyaloglar ve Kaçırılma Sahnesi Başlıyor
+            if (cutsceneStage === 1) {
+                cutsceneActors.textBubble = "MİNİK FİKRİM! SENİ ÇOK SEVİYORUM!";
+                if (cutsceneTimer > 120) {
+                    cutsceneStage = 2;
+                    cutsceneTimer = 0;
+                }
+            }
+
+            if (cutsceneStage === 2) {
+                cutsceneActors.textBubble = "KAPIN KANADINI KIRACAĞIM SENİN!";
+                // Asker havadan Josie'nin yanına atlar!
+                cutsceneActors.soldierY = groundY - 60;
+                if (cutsceneTimer > 100) {
+                    cutsceneStage = 3;
+                    cutsceneTimer = 0;
+                }
+            }
+
+            if (cutsceneStage === 3) {
+                cutsceneActors.textBubble = "HAYIRRR! BIRAK BENİ ZALİM ASKER!";
+                // Asker Josie'yi sürükleyerek sağa kaçar
+                cutsceneActors.josieX += 4;
+                cutsceneActors.soldierX += 4;
+                if (cutsceneTimer > 100) {
+                    cutsceneStage = 4;
+                    cutsceneTimer = 0;
+                }
+            }
+
+            if (cutsceneStage === 4) {
+                cutsceneActors.textBubble = "JOSİEEE! GELİYORUM BEKLE BENİ!";
+                if (cutsceneTimer > 90) {
+                    // Oyunu Gerçekten Başlat
+                    gameState = 'playing';
+                    document.getElementById('controls').style.display = 'flex';
+                    initLevel();
+                }
+            }
+
+            // Aktörleri Piksel Çizimi Olarak Ekrana Çiz
+            // 1. Dan
+            ctx.save();
+            ctx.translate(cutsceneActors.danX, groundY - 66);
+            ctx.fillStyle = '#ffdbc5'; ctx.fillRect(-15, -62, 30, 28);
+            ctx.fillStyle = '#ff2e2e'; ctx.fillRect(-17, -56, 34, 8);
+            ctx.fillStyle = '#1e3799'; ctx.fillRect(-14, -34, 28, 28);
+            ctx.fillStyle = '#2c3e50'; ctx.fillRect(-12, -3, 9, 21); ctx.fillRect(3, -3, 9, 21);
+            ctx.restore();
+
+            // 2. Josie (Sevgili)
+            if (cutsceneActors.josieX < canvas.width + 50) {
+                ctx.save();
+                ctx.translate(cutsceneActors.josieX, groundY - 60);
+                ctx.scale(-1, 1); // Sol tarafa baksın
+                ctx.fillStyle = '#ffe0bd'; ctx.fillRect(-12, -56, 24, 24); // Kafa
+                ctx.fillStyle = '#f368e0'; ctx.fillRect(-14, -50, 28, 6); // Pembe Kurdele
+                ctx.fillStyle = '#ff9ff3'; ctx.fillRect(-12, -32, 24, 26); // Elbise
+                ctx.fillStyle = '#2c3e50'; ctx.fillRect(-8, -6, 6, 12); ctx.fillRect(2, -6, 6, 12);
+                ctx.restore();
+            }
+
+            // 3. Zalim Asker
+            if (cutsceneActors.soldierX < canvas.width + 50 && cutsceneActors.soldierY > 0) {
+                ctx.save();
+                ctx.translate(cutsceneActors.soldierX, cutsceneActors.soldierY);
+                ctx.scale(-1, 1);
+                ctx.fillStyle = '#20bf6b'; ctx.fillRect(-14, -26, 28, 26);
+                ctx.fillStyle = '#ffe0bd'; ctx.fillRect(-10, -44, 20, 18);
+                ctx.fillStyle = '#eb3b5a'; ctx.fillRect(-12, -48, 24, 8);
+                ctx.fillStyle = '#2d3436'; ctx.fillRect(-10, 0, 8, 18); ctx.fillRect(2, 0, 8, 18);
+                ctx.restore();
+            }
+
+            // Diyalog Konuşma Balonunu Çiz
+            if (cutsceneActors.textBubble !== "") {
+                ctx.fillStyle = '#fff';
+                ctx.fillRect(canvas.width/2 - 200, 80, 400, 50);
+                ctx.strokeStyle = '#000';
+                ctx.lineWidth = 4;
+                ctx.strokeRect(canvas.width/2 - 200, 80, 400, 50);
+
+                ctx.fillStyle = '#000';
+                ctx.font = '7px "Press Start 2P"';
+                ctx.textAlign = 'center';
+                ctx.fillText(cutsceneActors.textBubble, canvas.width/2, 110);
+            }
+        }
+
+        // --- GÜNCELLEME VE RENDER SİSTEMLERİ ---
+        function updateGame() {
+            if (screenShake > 0) screenShake--;
+
+            player.update();
+
+            camera.x += (player.x - canvas.width / 2 - camera.x) * 0.1;
+            camera.y += (player.y - canvas.height / 2 - camera.y) * 0.1;
+
+            if (camera.y > 100) camera.y = 100;
+
+            enemies.forEach(e => e.update());
+            coins.forEach(c => c.update());
+            particles.forEach(p => p.update());
+            particles = particles.filter(p => p.life > 0);
+        }
+
+        function renderGame() {
+            ctx.save();
+            if (screenShake > 0) {
+                ctx.translate((Math.random() - 0.5) * screenShake, (Math.random() - 0.5) * screenShake);
+            }
+
+            // Gökyüzü ve Parallax Dağlar
+            ctx.fillStyle = '#3498db';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.fillStyle = '#2980b9';
+            for (let i = -5; i < 15; i++) {
+                ctx.beginPath();
+                ctx.moveTo(i * 320 - camera.x * 0.25, canvas.height);
+                ctx.lineTo(i * 320 + 160 - camera.x * 0.25, canvas.height - 280);
+                ctx.lineTo(i * 320 + 320 - camera.x * 0.25, canvas.height);
+                ctx.fill();
+            }
+
+            ctx.translate(-camera.x, -camera.y);
+
+            // Platformlar ve Üst Çimen Kaplaması
+            platforms.forEach(plat => {
+                ctx.fillStyle = '#2c3e50';
+                ctx.fillRect(plat.x, plat.y, plat.width, plat.height);
+                ctx.fillStyle = '#27ae60';
+                ctx.fillRect(plat.x, plat.y, plat.width, 10);
+            });
+
+            breakables.forEach(b => b.draw());
+            coins.forEach(c => c.draw());
+            enemies.forEach(e => e.draw());
+            player.draw();
+            particles.forEach(p => p.draw());
+
+            ctx.restore();
+
+            // HUD Arayüzü (Ekranı asla taşırmaz)
+            ctx.fillStyle = '#000';
+            ctx.fillRect(20, 20, 150, 15);
+            ctx.fillStyle = '#e74c3c';
+            ctx.fillRect(22, 22, (player.health / player.maxHealth) * 146, 11);
+            ctx.fillStyle = '#fff';
+            ctx.font = '8px "Press Start 2P"';
+            ctx.fillText("HP", 25, 31);
+
+            ctx.fillStyle = '#f1c40f';
+            ctx.beginPath(); ctx.arc(200, 27, 7, 0, Math.PI*2); ctx.fill();
+            ctx.fillStyle = '#fff';
+            ctx.fillText(`x${player.coins}`, 215, 32);
+        }
+
+        // --- ANA ENGINE DÖNGÜSÜ ---
+        function loop() {
+            if (gameState === 'menu') {
+                drawMenu();
+            } else if (gameState === 'cutscene') {
+                runCutscene();
+            } else if (gameState === 'playing') {
+                updateGame();
+                renderGame();
+            }
+            requestAnimationFrame(loop);
+        }
+        loop();
+
+        // --- ETKİLEŞİM VE GİRDİ YÖNETİMİ ---
+        // Menüdeki "START STORY" Buton Tıklaması
+        canvas.addEventListener('click', (e) => {
+            if (gameState !== 'menu') return;
+
+            const rect = canvas.getBoundingClientRect();
+            const clickX = e.clientX - rect.left;
+            const clickY = e.clientY - rect.top;
+
+            if (clickX >= menuPlayBtn.x && clickX <= menuPlayBtn.x + menuPlayBtn.w &&
+                clickY >= menuPlayBtn.y && clickY <= menuPlayBtn.y + menuPlayBtn.h) {
+                sound.init();
+                gameState = 'cutscene';
+                cutsceneTimer = 0;
+            }
+        });
+
+        // Klavye Kontrolleri
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowLeft' || e.key === 'a') keys.left = true;
+            if (e.key === 'ArrowRight' || e.key === 'd') keys.right = true;
+            if (e.key === 'ArrowUp' || e.key === 'w' || e.key === ' ') player.jump();
+            if (e.key === 'f' || e.key === 'j') player.attack();
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (e.key === 'ArrowLeft' || e.key === 'a') keys.left = false;
+            if (e.key === 'ArrowRight' || e.key === 'd') keys.right = false;
+        });
+
+        // Dokunmatik Kontroller
+        const setupTouchBtn = (id, startAct, endAct) => {
+            const btn = document.getElementById(id);
+            btn.addEventListener('touchstart', (e) => { e.preventDefault(); startAct(); });
+            if (endAct) btn.addEventListener('touchend', (e) => { e.preventDefault(); endAct(); });
+        };
+
+        setupTouchBtn('btn-left', () => touchKeys.left = true, () => touchKeys.left = false);
+        setupTouchBtn('btn-right', () => touchKeys.right = true, () => touchKeys.right = false);
+        setupTouchBtn('btn-jump', () => player.jump());
+        setupTouchBtn('btn-attack', () => player.attack());
+
+    </script>
+</body>
+</html>
